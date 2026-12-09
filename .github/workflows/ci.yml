@@ -1,14 +1,17 @@
 
-name: CI - Build API
+name: CI - SonarCloud y Tests
 
 on:
   push:
     branches:
-      - feature/github-actions
+      - '**'
   pull_request:
     branches:
       - main
       - development
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -17,14 +20,45 @@ jobs:
     steps:
       - name: Descargar codigo
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Instalar .NET 8
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
 
+      - name: Instalar SonarScanner
+        run: |
+          dotnet tool install --global dotnet-sonarscanner
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
       - name: Restaurar dependencias
         run: dotnet restore Dsw2025Tpi.sln
 
+      - name: Iniciar analisis SonarCloud
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          dotnet sonarscanner begin \
+            /k:"camilamena12_ICS2026-backend" \
+            /o:"camilamena12" \
+            /d:sonar.token="$SONAR_TOKEN" \
+            /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml"
+
       - name: Compilar solucion
         run: dotnet build Dsw2025Tpi.sln --configuration Release --no-restore
+
+      - name: Ejecutar pruebas y generar cobertura
+        run: |
+          dotnet test Dsw2025Tpi.sln \
+            --configuration Release \
+            --no-build \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./TestResults \
+            -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+
+      - name: Finalizar analisis SonarCloud
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
